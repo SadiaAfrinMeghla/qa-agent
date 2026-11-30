@@ -38,5 +38,13 @@ python qa_agent.py
 
 To try your own user story, edit `user_story.txt`.
 
+To save the test cases to a file instead of printing them:
+
+```
+python save_test_cases.py
+```
+
+This writes `test_cases.md`. A sample output is included in this repo.
+
 ## Status
 Working first version. Next steps: save the test cases to a file.
