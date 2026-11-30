@@ -1,0 +1,7 @@
+As a registered user, I want to log in with my email and password, so that I can see my account dashboard.
+
+Acceptance criteria:
+- The email must be a valid email format.
+- The password must be at least 8 characters.
+- After 5 failed attempts, the account is locked for 15 minutes.
+- On successful login, the user is taken to the dashboard.
