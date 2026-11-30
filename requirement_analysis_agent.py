@@ -1,40 +1,60 @@
 import sys
 from pathlib import Path
 
-from dotenv import load_dotenv
-from google import genai
+from utils.llm import ask_model
+from utils.quote_checker import find_unverified_quotes
 
-load_dotenv()
+PROMPT = """You are a senior QA engineer with 15 years of experience in web and API testing.
+You review a software requirement before testing starts. Find problems in the requirement.
+Do not rewrite it and do not write test cases.
 
-MODEL = "gemini-3.5-flash-lite"
+Work in this order.
+Step A. Split the requirement into numbered statements R1, R2, R3 and so on. Each statement is one rule, one behavior or one fact.
+Step B. Review the statements with these expert techniques:
+- Boundary values: limits, minimum and maximum, zero and one, off-by-one, where numbering starts.
+- Equivalence classes: valid and invalid kinds of input, sizes, formats and names.
+- Actions and states: what changes after each action, and what happens if it is repeated, cancelled or fails halfway.
+- Roles and permissions: who can do it and who cannot.
+- Data: duplicates, empty values, special characters, very large inputs, existing data.
+- Screen states: loading, empty, success, error, partial success.
+- Non-functional: performance with large inputs, browser and device support, security, accessibility.
+Step C. Write the report.
 
-PROMPT = """You are a senior QA analyst reviewing a requirement before testing starts.
-Read the requirement below. Do not rewrite it. Find problems in it.
+Rules:
+1. Never invent requirements. Only report what the requirement says or fails to say.
+2. Never treat an assumption as a confirmed rule. Label any assumption "Assumption".
+3. For every finding, give the statement number and a short exact quote. For missing items write "Source: not stated".
+4. Do not report the same issue in more than one section.
+5. "Missing" means not stated at all. "Vague" means stated but unclear. Keep them separate.
+6. Report a conflict only when two or more statements genuinely contradict each other.
+7. Write specific questions that a developer or client can answer. No generic questions.
+8. If a section has no findings, write "No issues identified."
+9. Give each finding an impact level: High, Medium or Low.
+10. Use simple English and short sentences.
 
-Return your answer in Markdown with exactly these sections:
+Return Markdown in exactly this format.
+
+## Executive summary
+- **Readiness:** Ready for testing, Needs clarification, or Not ready. Add one sentence of reason.
+- **Top 3 risks:** a short list.
+- **Findings by impact:** High (number), Medium (number), Low (number).
+
+## Requirement statements
+R1. ...
+R2. ...
 
 ## 1. Missing information
-Things the requirement should say but does not.
-
 ## 2. Vague or ambiguous statements
-Quote the unclear phrase and explain why it is unclear.
-
 ## 3. Conflicts
-Places where two parts of the requirement disagree.
-
 ## 4. Edge cases not covered
-Unusual situations the requirement does not mention.
-
 ## 5. Questions for the developer or client
-Numbered, specific, and answerable.
+Order the questions from most to least important.
 
-Be specific. Refer to the exact part of the requirement each point is about.
-
-Writing rules:
-- Use simple English and short sentences.
-- Explain any QA term the first time you use it.
-- For each point, add one line starting with "Example:" showing what could go wrong.
-- Give at most 5 points in each section. Choose the most important ones.
+Format each finding in sections 1 to 4 like this:
+- **Finding:** ...
+  - **Source:** R# and "short exact quote", or "not stated"
+  - **Impact:** High / Medium / Low
+  - **Why it matters for testing:** ...
 
 Requirement:
 {requirement}
@@ -42,17 +62,31 @@ Requirement:
 
 
 def analyze(requirement):
-    client = genai.Client()
-    response = client.models.generate_content(
-        model=MODEL,
-        contents=PROMPT.format(requirement=requirement),
-    )
-    return response.text
+    return ask_model(PROMPT.format(requirement=requirement))
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
     if len(sys.argv) != 2:
-        print("Usage: python requirement_analysis_agent.py <requirement_file>")
+        print("Usage: python requirement_analysis_agent.py <path_to_requirement.txt>")
         sys.exit(1)
-    requirement = Path(sys.argv[1]).read_text(encoding="utf-8")
-    print(analyze(requirement))
+
+    path = Path(sys.argv[1])
+    requirement = path.read_text(encoding="utf-8")
+    result = analyze(requirement)
+
+    unverified = find_unverified_quotes(requirement, result)
+    result += "\n\n## Automatic quote check\n"
+    if unverified:
+        result += "These quotes were not found word-for-word in the requirement. Verify them by hand:\n"
+        result += "\n".join(f"- {quote}" for quote in unverified)
+    else:
+        result += "Every quoted source was found in the requirement."
+
+    out_dir = Path("output")
+    out_dir.mkdir(exist_ok=True)
+    out_path = out_dir / f"{path.stem}_analysis.md"
+    out_path.write_text(result, encoding="utf-8")
+
+    print(result)
+    print(f"\nSaved to {out_path}")
